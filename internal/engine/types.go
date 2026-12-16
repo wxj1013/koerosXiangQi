@@ -294,6 +294,7 @@ const (
 	TermCheckmate            Termination = "checkmate"
 	TermStalemate            Termination = "stalemate"
 	TermPerpetualCheckLoss   Termination = "perpetual_check"
+	TermPerpetualChaseLoss   Termination = "perpetual_chase"
 	TermRepetitionDraw       Termination = "repetition"
 	TermHalfMoveLimitDraw    Termination = "sixty_move_rule"
 	TermInsufficientMaterial Termination = "insufficient_material"

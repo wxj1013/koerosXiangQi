@@ -203,8 +203,24 @@ func (p *Position) GeneratePseudoLegalMoves(buf *[MaxMoves]Move) int {
 	return count
 }
 
+// isStrictlyLegalUnchecked reports whether the move just applied with
+// MakeMoveUnchecked is legal for mover: king safe, and does not complete a
+// self-losing perpetual (长将 / 长捉). Records temporary history flags.
+func (p *Position) isStrictlyLegalUnchecked(mover Color) bool {
+	if p.IsInCheck(mover) {
+		return false
+	}
+	p.recordMoveFlags()
+	if p.repetitionSelfLoss() {
+		return false
+	}
+	return true
+}
+
 // GenerateLegalMoves writes all strictly legal moves for SideToMove into buf
 // and returns the count. Zero heap allocations.
+// Filters 送将 (leaves own king in check) and completing self-loss perpetuals
+// (长将 / 长捉) so those moves cannot be played.
 func (p *Position) GenerateLegalMoves(buf *[MaxMoves]Move) int {
 	var pseudo [MaxMoves]Move
 	n := p.GeneratePseudoLegalMoves(&pseudo)
@@ -213,7 +229,7 @@ func (p *Position) GenerateLegalMoves(buf *[MaxMoves]Move) int {
 	for i := 0; i < n; i++ {
 		m := pseudo[i]
 		p.MakeMoveUnchecked(m)
-		if !p.IsInCheck(mover) {
+		if p.isStrictlyLegalUnchecked(mover) {
 			buf[legal] = m
 			legal++
 		}
@@ -238,9 +254,9 @@ func (p *Position) HasLegalMove() bool {
 	mover := p.SideToMove
 	for i := 0; i < n; i++ {
 		p.MakeMoveUnchecked(pseudo[i])
-		inCheck := p.IsInCheck(mover)
+		ok := p.isStrictlyLegalUnchecked(mover)
 		p.UnmakeMove()
-		if !inCheck {
+		if ok {
 			return true
 		}
 	}
