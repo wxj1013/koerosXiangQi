@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KoerosXiangQi · 中国象棋对弈与棋谱平台</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-seal">帥</span>
+      <div>
+        <h1>KoerosXiangQi</h1>
+        <p>高性能中国象棋环境 · 训练级棋谱记录 · UCCI/UCI 通用兼容</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <label class="toggle-chip" title="对局结束后自动写入 JSONL 棋谱库">
+        <input type="checkbox" id="chkAutoSave" checked />
+        <span>自动存谱</span>
+      </label>
+      <label class="toggle-chip" title="显示 UCCI/ICCS 坐标 (a0-i9)">
+        <input type="checkbox" id="chkCoords" checked />
+        <span>引擎坐标</span>
+      </label>
+      <label class="toggle-chip" title="开启落子音效">
+        <input type="checkbox" id="chkSound" checked />
+        <span>音效</span>
+      </label>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left: Board Stage -->
+    <section class="board-stage">
+      <div class="status-bar" id="statusBar">
+        <div class="turn-pill" id="turnPill">红方走棋</div>
+        <div class="status-meta">
+          <span id="plyInfo">第 0 步</span>
+          <span class="sep">·</span>
+          <span id="clockInfo">自然限着 0/120</span>
+        </div>
+        <div class="check-badge hidden" id="checkBadge">将军！</div>
+        <div class="replay-badge hidden" id="replayBadge">复盘模式</div>
+      </div>
+
+      <div class="board-wrapper">
+        <svg id="boardSvg" viewBox="0 0 600 660" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+
+      <div class="board-toolbar">
+        <button class="btn primary" id="btnNew">新对局</button>
+        <button class="btn" id="btnUndo">悔棋</button>
+        <button class="btn" id="btnFlip">翻转棋盘</button>
+        <button class="btn" id="btnBaseline" title="用轻量内置基线走一步（非训练AI）">基线走一步</button>
+        <button class="btn warn" id="btnDraw">判和</button>
+        <button class="btn danger" id="btnResign">认输</button>
+        <button class="btn accent" id="btnSave">保存棋谱</button>
+      </div>
+    </section>
+
+    <!-- Right: Sidebar -->
+    <aside class="sidebar">
+      <div class="players-card">
+        <div class="player-row">
+          <span class="dot red"></span>
+          <input id="inputRed" type="text" value="红方 (Human)" placeholder="红方名称" />
+        </div>
+        <div class="player-row">
+          <span class="dot black"></span>
+          <input id="inputBlack" type="text" value="黑方 (Human)" placeholder="黑方名称" />
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="moves">着法 & 复盘</button>
+        <button class="tab" data-tab="records">棋谱库</button>
+        <button class="tab" data-tab="io">FEN / PGN</button>
+      </div>
+
+      <!-- Tab 1: Move History & Replay -->
+      <div class="tab-panel active" id="tab-moves">
+        <div class="replay-controls">
+          <button class="icon-btn" id="btnFirst" title="回到开局">|&lt;</button>
+          <button class="icon-btn" id="btnPrev" title="上一步">&lt;</button>
+          <button class="icon-btn" id="btnPlay" title="自动播放">▶</button>
+          <button class="icon-btn" id="btnNext" title="下一步">&gt;</button>
+          <button class="icon-btn" id="btnLast" title="跳到最新">&gt;|</button>
+          <button class="btn small hidden" id="btnResumeHere" title="截断后续着法，从当前复盘局面继续下棋">从此处续下</button>
+        </div>
+        <div class="moves-list" id="movesList">
+          <div class="empty-hint">暂无着法，点击红方棋子开始对弈</div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Saved Records Archive -->
+      <div class="tab-panel" id="tab-records">
+        <div class="records-header">
+          <span id="recordsPathLabel" class="muted">records/games.jsonl</span>
+          <div>
+            <button class="btn small" id="btnRefreshRecords">刷新</button>
+            <a class="btn small accent" href="/api/records/download" download>下载 JSONL</a>
+          </div>
+        </div>
+        <div class="records-list" id="recordsList">
+          <div class="empty-hint">尚无已保存棋谱</div>
+        </div>
+      </div>
+
+      <!-- Tab 3: FEN & PGN Import/Export -->
+      <div class="tab-panel" id="tab-io">
+        <div class="io-block">
+          <label>当前局面 FEN</label>
+          <textarea id="txtFen" rows="2" spellcheck="false"></textarea>
+          <div class="io-actions">
+            <button class="btn small" id="btnCopyFen">复制 FEN</button>
+            <button class="btn small primary" id="btnLoadFen">从此 FEN 开局</button>
+          </div>
+        </div>
+
+        <div class="io-block">
+          <label>PGN 棋谱（支持中文纵线 / ICCS / UCI）</label>
+          <textarea id="txtPgn" rows="8" placeholder="点击下方导出当前棋谱，或粘贴 PGN 后导入..." spellcheck="false"></textarea>
+          <div class="io-actions">
+            <button class="btn small" id="btnExportPgnCn">导出中文 PGN</button>
+            <button class="btn small" id="btnExportPgnIccs">导出 ICCS</button>
+            <button class="btn small" id="btnExportPgnUci">导出 UCI</button>
+            <button class="btn small primary" id="btnImportPgn">导入 PGN</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div class="toast hidden" id="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

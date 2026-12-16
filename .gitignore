@@ -1,0 +1,37 @@
+# Binaries
+koeros-xq.exe
+koeros-xq
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Build / Go
+/bin/
+/dist/
+*.test
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.env
+.env.*
+
+# Game records (local play data; keep schema in git, not every game)
+records/*.jsonl
+!records/.gitkeep
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Cursor / agent scratch
+.cursor/
+agent-tools/
