@@ -13,6 +13,7 @@ type UndoEntry struct {
 	PrevHalfMove uint16
 	PrevHash     uint64
 	GaveCheck    bool
+	GaveChase    bool
 }
 
 // Position represents a complete Xiangqi game state.
@@ -292,22 +293,35 @@ func (p *Position) UnmakeMove() bool {
 	return true
 }
 
+// recordMoveFlags fills GaveCheck / GaveChase on the latest history entry.
+// Must be called immediately after MakeMoveUnchecked.
+func (p *Position) recordMoveFlags() {
+	i := len(p.History) - 1
+	gaveCheck := p.IsInCheck(p.SideToMove)
+	p.History[i].GaveCheck = gaveCheck
+	if gaveCheck {
+		p.History[i].GaveChase = false
+		return
+	}
+	p.History[i].GaveChase = p.MovedPieceGivesChase(p.History[i].Move.To())
+}
+
 // MakeMove validates that m is legal in the current position, applies it,
-// and records whether the move gave check (used for perpetual check adjudication).
+// and records check/chase flags for perpetual adjudication.
 func (p *Position) MakeMove(m Move) bool {
 	if !p.IsLegalMove(m) {
 		return false
 	}
 	p.MakeMoveUnchecked(m)
-	p.History[len(p.History)-1].GaveCheck = p.IsInCheck(p.SideToMove)
+	p.recordMoveFlags()
 	return true
 }
 
 // MakeMoveFast assumes m has already been verified as legal (e.g., chosen from GenerateLegalMoves),
-// applies it, and records GaveCheck for repetition/perpetual-check rules.
+// applies it, and records check/chase flags for repetition rules.
 func (p *Position) MakeMoveFast(m Move) {
 	p.MakeMoveUnchecked(m)
-	p.History[len(p.History)-1].GaveCheck = p.IsInCheck(p.SideToMove)
+	p.recordMoveFlags()
 }
 
 // IsLegalMove checks whether m is a legal move in the current position.
@@ -339,8 +353,8 @@ func (p *Position) RepetitionCount() int {
 	return count
 }
 
-// CheckRepetition evaluates 3-fold repetition with Xiangqi perpetual check adjudication.
-// Returns (status, triggered).
+// CheckRepetition evaluates 3-fold repetition with Xiangqi perpetual
+// check / chase adjudication. Returns (status, triggered).
 func (p *Position) CheckRepetition() (Status, bool) {
 	n := len(p.History)
 	if n < 4 {
@@ -375,6 +389,8 @@ func (p *Position) CheckRepetition() (Status, bool) {
 
 	moverAllCheck := true
 	otherAllCheck := true
+	moverAllChase := true
+	otherAllChase := true
 	for k := n - 1; k >= lastMatchIdx; k-- {
 		// Moves at distance 0, 2, 4... from (n-1) belong to mover;
 		// moves at distance 1, 3, 5... belong to other.
@@ -382,37 +398,74 @@ func (p *Position) CheckRepetition() (Status, bool) {
 			if !p.History[k].GaveCheck {
 				moverAllCheck = false
 			}
+			if !p.History[k].GaveChase {
+				moverAllChase = false
+			}
 		} else {
 			if !p.History[k].GaveCheck {
 				otherAllCheck = false
 			}
+			if !p.History[k].GaveChase {
+				otherAllChase = false
+			}
 		}
 	}
 
-	if moverAllCheck && !otherAllCheck {
-		// Mover is perpetually checking => mover loses!
-		if mover == Red {
-			return Status{Result: ResultBlackWin, Termination: TermPerpetualCheckLoss}, true
+	loss := func(loser Color, term Termination) Status {
+		if loser == Red {
+			return Status{Result: ResultBlackWin, Termination: term}
 		}
-		return Status{Result: ResultRedWin, Termination: TermPerpetualCheckLoss}, true
+		return Status{Result: ResultRedWin, Termination: term}
+	}
+
+	// Perpetual check (长将) takes priority over chase.
+	if moverAllCheck && !otherAllCheck {
+		return loss(mover, TermPerpetualCheckLoss), true
 	}
 	if otherAllCheck && !moverAllCheck {
-		// Other side is perpetually checking => other loses!
-		if other == Red {
-			return Status{Result: ResultBlackWin, Termination: TermPerpetualCheckLoss}, true
-		}
-		return Status{Result: ResultRedWin, Termination: TermPerpetualCheckLoss}, true
+		return loss(other, TermPerpetualCheckLoss), true
+	}
+
+	// Perpetual chase (长捉): chasing side loses when only one side chased.
+	if moverAllChase && !otherAllChase {
+		return loss(mover, TermPerpetualChaseLoss), true
+	}
+	if otherAllChase && !moverAllChase {
+		return loss(other, TermPerpetualChaseLoss), true
 	}
 
 	return Status{Result: ResultDraw, Termination: TermRepetitionDraw}, true
 }
 
+// repetitionSelfLoss reports whether the side that just moved would lose
+// under CheckRepetition (perpetual check / chase). Position must already
+// include that move with flags recorded.
+func (p *Position) repetitionSelfLoss() bool {
+	st, ok := p.CheckRepetition()
+	if !ok {
+		return false
+	}
+	if st.Termination != TermPerpetualCheckLoss && st.Termination != TermPerpetualChaseLoss {
+		return false
+	}
+	mover := p.SideToMove.Opponent()
+	if mover == Red {
+		return st.Result == ResultBlackWin
+	}
+	return st.Result == ResultRedWin
+}
+
 // GameStatus evaluates whether the current position is terminal and returns its Status.
 // Checks in priority order:
 //  1. No legal moves => Checkmate (if in check) or Stalemate (both lose in Xiangqi!)
-//  2. Repetition / Perpetual Check (3-fold)
+//  2. Repetition / Perpetual Check / Perpetual Chase (3-fold)
 //  3. Insufficient attacking material (neither side has R/C/N/P)
 //  4. Halfmove clock limit (default 120 plies / 60 full moves without capture)
+//
+// Note: moves that would complete a self-losing perpetual are filtered out of
+// GenerateLegalMoves / IsLegalMove, so normal play never reaches step 2 for the
+// losing side's completing move. Step 2 still handles draws and cases where the
+// opponent is the perpetual offender.
 func (p *Position) GameStatus() Status {
 	if !p.HasLegalMove() {
 		winner := ResultRedWin

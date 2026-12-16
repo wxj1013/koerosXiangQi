@@ -100,6 +100,27 @@ func TestFlyingGeneralRule(t *testing.T) {
 	}
 }
 
+func TestSongJiangMoveIntoCheckIllegal(t *testing.T) {
+	// 送将: Black rook on a0 is screened by Red pawn on c0 from Red king on e0.
+	// Black king sits on d9 so the e-file is not an open flying-general line.
+	// Moving the pawn (c0-c1) opens the rook ray onto the king → illegal.
+	p, err := NewPositionFromFEN("3k5/9/9/9/9/9/9/9/9/r1P1K4 w - - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.IsInCheck(Red) {
+		t.Fatalf("red should not start in check")
+	}
+	m, _ := ParseICCS("c0c1")
+	if p.IsLegalMove(m) {
+		t.Fatalf("expected c0c1 to be illegal (送将: opens rook check on king)")
+	}
+	mSafe, _ := ParseICCS("e0e1")
+	if !p.IsLegalMove(mSafe) {
+		t.Fatalf("expected e0e1 to be legal")
+	}
+}
+
 func TestStalemateIsLossInXiangqi(t *testing.T) {
 	// Black king at d9 (file 3, rank 9), Red king at e0 (file 4, rank 0) controls file e!
 	// Red rook at a8 (rank 8) controls rank 8!
@@ -133,29 +154,20 @@ func TestCheckmate(t *testing.T) {
 	}
 }
 
-func TestPerpetualCheckLoss(t *testing.T) {
-	// Red Rook at d8 repeatedly checks Black King oscillating between d9 and e9 (with Red King at f0).
-	// Wait: let's set Black king at d9, Red king at f0, Red rook at d5 (checking on d-file).
-	// Actually, let's start just before Red gives first check:
-	// Black king at d9, Red rook at c5, Red king at f0.
-	// Cycle:
-	// 1. Red Rc5-d5+ (check!)   2. Black Kd9-e9
-	// 3. Red Rd5-e5+ (check!)   4. Black Ke9-d9
-	// 5. Red Re5-d5+ (check!)   6. Black Kd9-e9
-	// 7. Red Rd5-e5+ (check!)   8. Black Ke9-d9 (pos after move 0 repeated 3x!)
+func TestPerpetualCheckLastStepIllegal(t *testing.T) {
+	// 长将: Red rook perpetually checks Black king (d9↔e9). The completing
+	// check that would trigger 3-fold with all-check by Red must be illegal
+	// (cannot be played), rather than only adjudicated after the fact.
 	p, err := NewPositionFromFEN("3k5/9/9/9/2R6/9/9/9/9/5K3 w - - 0 1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// First check enters the cycle
 	seq := []string{
 		"c5d5", "d9e9",
 		"d5e5", "e9d9",
 		"e5d5", "d9e9",
 		"d5e5", "e9d9",
-		"e5d5",
 	}
-	var finalSt Status
 	for _, s := range seq {
 		m, err := ParseICCS(s)
 		if err != nil {
@@ -164,13 +176,62 @@ func TestPerpetualCheckLoss(t *testing.T) {
 		if !p.MakeMove(m) {
 			t.Fatalf("illegal move %s in FEN %s", s, p.FEN())
 		}
-		finalSt = p.GameStatus()
-		if finalSt.IsOver() {
-			break
+		if p.GameStatus().IsOver() {
+			t.Fatalf("game ended early after %s: %+v", s, p.GameStatus())
 		}
 	}
-	if finalSt.Result != ResultBlackWin || finalSt.Termination != TermPerpetualCheckLoss {
-		t.Fatalf("expected BlackWin by perpetual_check loss for Red, got %+v", finalSt)
+	// Completing 长将 step: Re5-d5+ would make Red the perpetual checker.
+	last, _ := ParseICCS("e5d5")
+	if p.IsLegalMove(last) {
+		t.Fatalf("expected e5d5 to be illegal (last step of 长将)")
+	}
+	if p.MakeMove(last) {
+		t.Fatalf("MakeMove must reject the completing 长将 move")
+	}
+	// Red still has other legal moves (e.g. retreat), so the game continues.
+	if !p.HasLegalMove() {
+		t.Fatalf("red should still have non-perpetual legal moves")
+	}
+	if st := p.GameStatus(); st.IsOver() {
+		t.Fatalf("game should still be ongoing, got %+v", st)
+	}
+}
+
+func TestPerpetualChaseLastStepIllegal(t *testing.T) {
+	// 长捉: Red rook on the i-file repeatedly chases Black's unprotected cannon
+	// (i7↔i9). Advisor on e1 blocks flying general.
+	p, err := NewPositionFromFEN("4k4/9/8c/9/8R/9/9/9/4A4/4K4 w - - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq := []string{
+		"i5i6", "i7a7",
+		"i6a6", "a7i7",
+		"a6i6", "i7a7",
+		"i6a6", "a7i7",
+	}
+	for _, s := range seq {
+		m, err := ParseICCS(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !p.MakeMove(m) {
+			t.Fatalf("illegal move %s in FEN %s", s, p.FEN())
+		}
+		if st := p.GameStatus(); st.IsOver() {
+			t.Fatalf("game ended early after %s: %+v", s, st)
+		}
+	}
+	// Completing 长捉 step: Ra6-i6 would perpetuate the chase of the cannon.
+	last, _ := ParseICCS("a6i6")
+	if p.IsLegalMove(last) {
+		t.Fatalf("expected a6i6 to be illegal (last step of 长捉)")
+	}
+	if p.MakeMove(last) {
+		t.Fatalf("MakeMove must reject the completing 长捉 move")
+	}
+	if !p.HasLegalMove() {
+		t.Fatalf("red should still have non-perpetual legal moves")
 	}
 }
 
