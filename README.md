@@ -8,8 +8,16 @@
 
 ## 快速开始
 
+先编译 CLI（产物不提交到 git）：
+
+```bash
+go build -o koeros-xq ./cmd/koeros-xq
+# Windows:
+# go build -o koeros-xq.exe ./cmd/koeros-xq
+```
+
 ```powershell
-# 方式一：双击
+# 方式一：双击（会自动 go build）
 start_gui.bat
 
 # 方式二：命令行
@@ -45,10 +53,11 @@ KoerosXiangQi/
 │   ├── koeros_xq/                 # Python SDK（环境、数据集、UCI 适配器）
 │   └── examples/                  # 自对弈 / 随机 AI 示例
 ├── records/                       # 运行后生成的棋谱（.jsonl）
-├── start_gui.bat
-├── koeros-xq.exe
+├── start_gui.bat                  # Windows 一键编译并启动 GUI
 └── go.mod
 ```
+
+> 二进制不入库：请先 `go build -o koeros-xq ./cmd/koeros-xq`（Windows 可用 `koeros-xq.exe`）。`.gitignore` 已忽略预编译产物。
 
 ---
 
