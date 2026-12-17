@@ -1,6 +1,6 @@
-# Binaries
-koeros-xq.exe
-koeros-xq
+# Binaries (root-built artifacts only — do not ignore cmd/koeros-xq/)
+/koeros-xq.exe
+/koeros-xq
 *.exe
 *.dll
 *.so
